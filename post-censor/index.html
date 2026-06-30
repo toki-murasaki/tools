@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ポスト検閲室 — Xアーカイブ リスクチェッカー</title>
+<style>
+  :root{
+    --ink:#23262e;
+    --gray:#8a8f99;
+    --paper:#f3f4f6;
+    --card:#ffffff;
+    --line:#dcdfe5;
+    --blue:#3d7bd9;
+    --blue-soft:#e7eefb;
+    --danger:#d2454f;
+    --danger-soft:#fbe9ea;
+    --warn:#d99a2b;
+    --warn-soft:#fbf2df;
+    --ok:#7a8696;
+    --mono:"Consolas","Menlo",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Noto Sans JP",sans-serif;
+    background:var(--paper);color:var(--ink);line-height:1.7;
+    padding-bottom:80px;
+  }
+  header{
+    background:var(--ink);color:#fff;padding:28px 24px 22px;
+    border-bottom:4px solid var(--blue);
+  }
+  header h1{font-size:20px;letter-spacing:.08em;font-weight:700}
+  header h1 span{color:var(--blue);font-size:12px;letter-spacing:.2em;display:block;margin-bottom:4px}
+  header p{font-size:12px;color:#aab0bb;margin-top:6px}
+  main{max-width:880px;margin:0 auto;padding:24px 16px}
+
+  /* ドロップゾーン */
+  #drop{
+    border:2px dashed var(--gray);border-radius:10px;background:var(--card);
+    padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .15s, background .15s;
+  }
+  #drop.over{border-color:var(--blue);background:var(--blue-soft)}
+  #drop strong{font-size:15px}
+  #drop p{font-size:12px;color:var(--gray);margin-top:8px}
+  #drop .path{font-family:var(--mono);background:var(--paper);padding:2px 6px;border-radius:4px}
+  #fileInput{display:none}
+
+  /* キーワード設定 */
+  details.kw{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  details.kw summary{padding:12px 16px;font-size:13px;font-weight:700;cursor:pointer;color:#444a55}
+  .kwBody{padding:0 16px 16px;display:grid;gap:12px}
+  .kwBody label{font-size:12px;font-weight:700;display:block;margin-bottom:4px}
+  .kwBody textarea{
+    width:100%;min-height:64px;font-size:13px;font-family:var(--mono);
+    border:1px solid var(--line);border-radius:6px;padding:8px;resize:vertical;background:#fafbfc;
+  }
+  .kwBody .hint{font-size:11px;color:var(--gray)}
+  .kwBody button{justify-self:start}
+
+  button.btn{
+    background:var(--ink);color:#fff;border:none;border-radius:6px;
+    padding:8px 18px;font-size:13px;cursor:pointer;font-weight:700;
+  }
+  button.btn:hover{background:#3a3f4b}
+  button.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+
+  /* サマリー */
+  #summary{display:none;margin-top:20px;gap:10px;grid-template-columns:repeat(5,1fr)}
+  #summary.show{display:grid}
+  .sum{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;text-align:center}
+  .sum b{font-size:24px;display:block;font-family:var(--mono)}
+  .sum span{font-size:11px;color:var(--gray);letter-spacing:.08em}
+  .sum.high b{color:var(--danger)} .sum.mid b{color:var(--warn)} .sum.low b{color:var(--ok)}
+
+  /* コントロール */
+  #controls{display:none;margin-top:18px;gap:8px;flex-wrap:wrap;align-items:center}
+  #controls.show{display:flex}
+  .chip{
+    border:1px solid var(--line);background:var(--card);border-radius:999px;
+    padding:5px 14px;font-size:12px;cursor:pointer;font-weight:700;color:#555c68;
+  }
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  #searchBox{
+    flex:1;min-width:160px;border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:13px;background:var(--card);
+  }
+  select#sortSel{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;background:var(--card)}
+
+  /* リスト */
+  #list{margin-top:16px;display:grid;gap:10px}
+  .post{
+    background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;border-left:5px solid var(--ok);
+  }
+  .post.high{border-left-color:var(--danger)}
+  .post.mid{border-left-color:var(--warn)}
+  .post .meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--gray);font-family:var(--mono)}
+  .lvl{font-family:inherit;font-weight:700;font-size:11px;border-radius:4px;padding:1px 8px;letter-spacing:.1em}
+  .lvl.high{background:var(--danger-soft);color:var(--danger)}
+  .lvl.mid{background:var(--warn-soft);color:#a9761a}
+  .lvl.low{background:#eceef1;color:var(--ok)}
+  .post .text{font-size:14px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+  .post mark{background:#ffd9dc;color:var(--danger);font-weight:700;padding:0 2px;border-radius:2px}
+  .post mark.m2{background:#ffeccb;color:#a9761a}
+  .reasons{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  .reasons i{
+    font-style:normal;font-size:11px;background:var(--paper);border:1px solid var(--line);
+    border-radius:4px;padding:1px 8px;color:#555c68;
+  }
+  .post a.open{font-size:12px;color:var(--blue);text-decoration:none;font-weight:700}
+  .post a.open:hover{text-decoration:underline}
+  .post .doneBtn{
+    font-size:11px;font-weight:700;border:1px solid var(--line);background:var(--paper);
+    color:#555c68;border-radius:4px;padding:2px 10px;cursor:pointer;margin-left:auto;
+  }
+  .post .doneBtn:hover{border-color:var(--blue);color:var(--blue)}
+  .post.isDone{opacity:.45;border-left-color:#9aa3b2}
+  .post.isDone .doneBtn{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .sum.done b{color:var(--blue)}
+  #empty{display:none;text-align:center;color:var(--gray);font-size:13px;padding:40px 0}
+
+  footer{
+    position:fixed;bottom:0;left:0;right:0;background:var(--ink);color:#aab0bb;
+    font-size:11px;text-align:center;padding:8px;letter-spacing:.05em;
+  }
+  footer a{color:#aab0bb;text-decoration:none;}
+  footer a:hover{color:#fff;}
+  @media(max-width:560px){ #summary{grid-template-columns:repeat(2,1fr)} }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>X ARCHIVE RISK CHECKER</span>ポスト検閲室</h1>
+  <p>Xアーカイブ（tweets.js）を読み込み、削除候補のポストをリスク順に並べます。データは外部に送信されず、すべてこのページ内で処理されます。</p>
+</header>
+
+<main>
+  <div id="drop">
+    <strong>ここに tweets.js をドロップ（クリックで選択）</strong>
+    <p>Xアーカイブ ZIP内の <span class="path">data/tweets.js</span>（古い形式は tweet.js）を読み込んでください。</p>
+  </div>
+  <input type="file" id="fileInput" accept=".js,.json,.txt">
+
+  <details class="kw">
+    <summary>判定キーワードを編集する（カンマ区切り）</summary>
+    <div class="kwBody">
+      <div>
+        <label>高リスク語（1語ヒットで「高」判定に大きく加点）</label>
+        <textarea id="kwHigh"></textarea>
+      </div>
+      <div>
+        <label>中リスク語（複数ヒットや画像との組み合わせで加点）</label>
+        <textarea id="kwMid"></textarea>
+      </div>
+      <div>
+        <label>要注意ドメイン（本文中のリンク先に含まれると加点）</label>
+        <textarea id="kwDom"></textarea>
+      </div>
+      <p class="hint">編集後に「再判定」を押すとスコアを計算し直します。設定はこのページを開いている間だけ有効です。</p>
+      <button class="btn" id="rescanBtn">再判定</button>
+    </div>
+  </details>
+
+  <div id="summary">
+    <div class="sum"><b id="cAll">0</b><span>総ポスト数</span></div>
+    <div class="sum high"><b id="cHigh">0</b><span>高リスク</span></div>
+    <div class="sum mid"><b id="cMid">0</b><span>中リスク</span></div>
+    <div class="sum low"><b id="cLow">0</b><span>低リスク</span></div>
+    <div class="sum done"><b id="cDone">0</b><span>処理済み</span></div>
+  </div>
+
+  <div id="controls">
+    <button class="chip on" data-f="high">高</button>
+    <button class="chip on" data-f="mid">中</button>
+    <button class="chip" data-f="low">低</button>
+    <button class="chip" data-f="none">問題なし</button>
+    <input id="searchBox" type="search" placeholder="本文を検索…">
+    <select id="sortSel">
+      <option value="score">リスク順</option>
+      <option value="new">新しい順</option>
+      <option value="old">古い順</option>
+    </select>
+    <button class="btn ghost" id="csvBtn">CSV書き出し</button>
+    <button class="chip on" id="hideDoneChip">処理済みを隠す</button>
+    <button class="btn ghost" id="progSaveBtn">進捗を書き出し</button>
+    <button class="btn ghost" id="progLoadBtn">進捗を読み込み</button>
+    <input type="file" id="progFile" accept=".json" style="display:none">
+  </div>
+
+  <div id="list"></div>
+  <div id="empty">表示できるポストがありません。フィルタを確認してください。</div>
+</main>
+
+<footer>完全ローカル動作・通信なし — <a href="../">ツール一覧に戻る</a></footer>
+
+<script>
+// ====== デフォルト判定リスト ======
+const DEF_HIGH = "R18,R-18,成人向け,エロ,えっち,NSFW,裏垢,セックス,射精,挿入,搾精,おっぱい,乳首,全裸,半裸,脱がせ,ちんちん,オナニー,フェラ,パイズリ,騎乗位,正常位,絶頂,喘ぎ";
+const DEF_MID = "ビキニ,水着,下着,パンツ,パンチラ,胸チラ,谷間,お尻,おしり,太もも,タイツ,ニーソ,際どい,セクシー,ムチムチ,巨乳,貧乳,裸足,密着,キス,サキュバス,夜のお店,大人向け";
+const DEF_DOM = "dlsite.com,dmm.co.jp,fanza,fantia.jp,fanbox.cc,ci-en.net";
+
+const $ = s => document.querySelector(s);
+$("#kwHigh").value = DEF_HIGH;
+$("#kwMid").value  = DEF_MID;
+$("#kwDom").value  = DEF_DOM;
+
+let posts = [];
+let filters = {high:true, mid:true, low:false, none:false};
+let hideDone = true;
+
+// ====== 処理済み管理 ======
+const LS_KEY = "pc_done_ids";
+let doneSet = new Set();
+let lsOk = true;
+try{ doneSet = new Set(JSON.parse(localStorage.getItem(LS_KEY) || "[]")); }
+catch(e){ lsOk = false; }
+
+function saveDone(){
+  if(!lsOk) return;
+  try{ localStorage.setItem(LS_KEY, JSON.stringify([...doneSet])); }catch(e){ lsOk = false; }
+}
+function updateDoneCount(){ const el = $("#cDone"); if(el) el.textContent = doneSet.size; }
+function toggleDone(id){
+  doneSet.has(id) ? doneSet.delete(id) : doneSet.add(id);
+  saveDone(); updateDoneCount(); render();
+}
+
+// ====== ファイル読み込み ======
+const drop = $("#drop"), fileInput = $("#fileInput");
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("dragover", e => {e.preventDefault(); drop.classList.add("over");});
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("over");
+  if(e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => { if(fileInput.files[0]) loadFile(fileInput.files[0]); });
+
+function loadFile(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      parseArchive(reader.result);
+      drop.querySelector("strong").textContent = `読み込み完了：${file.name}（${posts.length}件）`;
+      drop.querySelector("p").textContent = "別のファイルを読み込む場合はもう一度ドロップしてください。";
+      rescan();
+    }catch(err){
+      alert("読み込みに失敗しました。Xアーカイブの data/tweets.js を指定してください。\n詳細: " + err.message);
+    }
+  };
+  reader.readAsText(file, "utf-8");
+}
+
+function parseArchive(raw){
+  let text = raw.trim();
+  const eq = text.indexOf("=");
+  if(text.startsWith("window.") && eq > -1) text = text.slice(eq + 1);
+  const data = JSON.parse(text);
+  if(!Array.isArray(data)) throw new Error("配列形式ではありません");
+  posts = data.map(item => {
+    const t = item.tweet || item;
+    const ent = t.entities || {};
+    return {
+      id: t.id_str || t.id || "",
+      text: t.full_text || t.text || "",
+      date: t.created_at ? new Date(t.created_at) : null,
+      urls: (ent.urls || []).map(u => u.expanded_url || u.url || ""),
+      hashtags: (ent.hashtags || []).length,
+      mentions: (ent.user_mentions || []).length,
+      hasMedia: !!(t.extended_entities && t.extended_entities.media && t.extended_entities.media.length)
+                || !!(ent.media && ent.media.length),
+      isReply: !!t.in_reply_to_status_id_str,
+      isRT: (t.full_text || "").startsWith("RT @"),
+      fav: parseInt(t.favorite_count || 0, 10),
+      rt: parseInt(t.retweet_count || 0, 10),
+      score: 0, level: "none", reasons: [], hits: []
+    };
+  });
+}
+
+// ====== 判定 ======
+const splitKw = v => v.split(/[,、\n]/).map(s => s.trim()).filter(Boolean);
+
+function scorePost(p, hi, mid, doms){
+  p.score = 0; p.reasons = []; p.hits = [];
+  const lower = p.text.toLowerCase();
+
+  let hiHits = hi.filter(k => lower.includes(k.toLowerCase()));
+  let midHits = mid.filter(k => lower.includes(k.toLowerCase()));
+  if(hiHits.length){ p.score += 50 + (hiHits.length - 1) * 15; p.reasons.push("高リスク語: " + hiHits.join("・")); }
+  if(midHits.length){ p.score += midHits.length * 12; p.reasons.push("中リスク語: " + midHits.join("・")); }
+  p.hits = [...hiHits.map(k => ({k, lvl:1})), ...midHits.map(k => ({k, lvl:2}))];
+
+  const urlText = p.urls.join(" ").toLowerCase();
+  const domHits = doms.filter(d => urlText.includes(d.toLowerCase()));
+  if(domHits.length){ p.score += 35; p.reasons.push("要注意ドメインへの直リンク: " + domHits.join("・")); }
+  else if(p.urls.length){ p.score += 5; p.reasons.push("外部リンクあり"); }
+
+  if(p.hasMedia && (hiHits.length || midHits.length)){ p.score += 20; p.reasons.push("画像/動画 × リスク語の組み合わせ"); }
+  if(p.hashtags >= 6){ p.score += 15; p.reasons.push(`ハッシュタグ過多（${p.hashtags}個）`); }
+  if(p.mentions >= 6){ p.score += 10; p.reasons.push(`メンション過多（${p.mentions}件）`); }
+
+  p.level = p.score >= 50 ? "high" : p.score >= 20 ? "mid" : p.score > 0 ? "low" : "none";
+}
+
+function rescan(){
+  const hi = splitKw($("#kwHigh").value);
+  const mid = splitKw($("#kwMid").value);
+  const doms = splitKw($("#kwDom").value);
+  posts.forEach(p => scorePost(p, hi, mid, doms));
+  $("#cAll").textContent = posts.length;
+  $("#cHigh").textContent = posts.filter(p => p.level === "high").length;
+  $("#cMid").textContent  = posts.filter(p => p.level === "mid").length;
+  $("#cLow").textContent  = posts.filter(p => p.level === "low").length;
+  updateDoneCount();
+  $("#summary").classList.add("show");
+  $("#controls").classList.add("show");
+  render();
+}
+$("#rescanBtn").addEventListener("click", rescan);
+
+// ====== 表示 ======
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function highlight(text, hits){
+  let safe = esc(text);
+  hits.slice().sort((a,b) => b.k.length - a.k.length).forEach(({k, lvl}) => {
+    const re = new RegExp(esc(k).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    safe = safe.replace(re, m => `<mark class="${lvl === 2 ? "m2" : ""}">${m}</mark>`);
+  });
+  return safe;
+}
+
+function visiblePosts(){
+  const q = $("#searchBox").value.trim().toLowerCase();
+  let arr = posts.filter(p => filters[p.level]);
+  if(hideDone) arr = arr.filter(p => !doneSet.has(p.id));
+  if(q) arr = arr.filter(p => p.text.toLowerCase().includes(q));
+  const mode = $("#sortSel").value;
+  arr.sort((a,b) => {
+    if(mode === "new") return (b.date||0) - (a.date||0);
+    if(mode === "old") return (a.date||0) - (b.date||0);
+    return b.score - a.score || (b.date||0) - (a.date||0);
+  });
+  return arr;
+}
+
+function render(){
+  const arr = visiblePosts();
+  const list = $("#list");
+  list.innerHTML = "";
+  $("#empty").style.display = arr.length ? "none" : "block";
+  const frag = document.createDocumentFragment();
+  arr.slice(0, 500).forEach(p => {
+    const div = document.createElement("div");
+    const done = doneSet.has(p.id);
+    div.className = "post " + p.level + (done ? " isDone" : "");
+    const lvlLabel = {high:"高", mid:"中", low:"低", none:"—"}[p.level];
+    const dateStr = p.date ? p.date.toLocaleString("ja-JP") : "日付不明";
+    const flags = [p.isRT ? "RT" : "", p.isReply ? "リプライ" : "", p.hasMedia ? "画像/動画" : ""].filter(Boolean).join(" / ");
+    div.innerHTML = `
+      <div class="meta">
+        <span class="lvl ${p.level}">${lvlLabel}</span>
+        <span>${dateStr}</span>
+        ${flags ? `<span>${flags}</span>` : ""}
+        <span>♥${p.fav} RT${p.rt}</span>
+        <span>score ${p.score}</span>
+        <a class="open" href="https://x.com/i/web/status/${p.id}" target="_blank" rel="noopener">ポストを開く ↗</a>
+        <button class="doneBtn" data-id="${p.id}">${done ? "✓ 処理済み" : "処理済みにする"}</button>
+      </div>
+      <div class="text">${highlight(p.text, p.hits)}</div>
+      ${p.reasons.length ? `<div class="reasons">${p.reasons.map(r => `<i>${esc(r)}</i>`).join("")}</div>` : ""}
+    `;
+    frag.appendChild(div);
+  });
+  list.appendChild(frag);
+  if(arr.length > 500){
+    const note = document.createElement("p");
+    note.style.cssText = "text-align:center;font-size:12px;color:var(--gray);margin-top:8px";
+    note.textContent = `表示は上位500件まで（該当 ${arr.length}件）。フィルタや検索で絞り込んでください。`;
+    list.appendChild(note);
+  }
+}
+
+document.querySelectorAll(".chip[data-f]").forEach(ch => {
+  ch.addEventListener("click", () => {
+    const f = ch.dataset.f;
+    filters[f] = !filters[f];
+    ch.classList.toggle("on", filters[f]);
+    render();
+  });
+});
+$("#searchBox").addEventListener("input", render);
+$("#sortSel").addEventListener("change", render);
+
+$("#list").addEventListener("click", e => {
+  const b = e.target.closest(".doneBtn");
+  if(b) toggleDone(b.dataset.id);
+});
+
+$("#hideDoneChip").addEventListener("click", () => {
+  hideDone = !hideDone;
+  $("#hideDoneChip").classList.toggle("on", hideDone);
+  render();
+});
+
+// 進捗の書き出し / 読み込み
+$("#progSaveBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify([...doneSet])], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "post_check_progress.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+$("#progLoadBtn").addEventListener("click", () => $("#progFile").click());
+$("#progFile").addEventListener("change", () => {
+  const f = $("#progFile").files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try{
+      JSON.parse(r.result).forEach(id => doneSet.add(String(id)));
+      saveDone(); updateDoneCount(); render();
+      alert("進捗を読み込みました（処理済み " + doneSet.size + " 件）");
+    }catch(e){ alert("進捗ファイルの読み込みに失敗しました。post_check_progress.json を指定してください。"); }
+  };
+  r.readAsText(f);
+});
+
+// ====== CSV ======
+$("#csvBtn").addEventListener("click", () => {
+  const arr = visiblePosts();
+  const head = "日時,リスク,スコア,処理済み,判定理由,本文,URL\n";
+  const rows = arr.map(p => [
+    p.date ? p.date.toISOString() : "",
+    {high:"高",mid:"中",low:"低",none:"なし"}[p.level],
+    p.score,
+    doneSet.has(p.id) ? "済" : "",
+    p.reasons.join(" / "),
+    p.text.replace(/\n/g, " "),
+    "https://x.com/i/web/status/" + p.id
+  ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob(["﻿" + head + rows], {type: "text/csv"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "post_check_result.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+</script>
+</body>
+</html>

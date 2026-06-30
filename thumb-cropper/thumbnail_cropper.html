@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>サムネ切り抜き — FANBOX / Fantia</title>
+<style>
+  @font-face {
+    font-family: "LightNovelPOPv2";
+    src: url("LightNovelPOPv2.otf") format("opentype");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root{
+    --bg:#15171c; --panel:#1d2027; --panel2:#23272f; --line:#2b2f38;
+    --text:#e8eaf0; --muted:#8b93a3; --blue:#3d7bf5; --blue-l:#5bb4ff;
+    --mag:#e6207f; --pink:#ff3d8b; --gray-border:#aab0bb; --gray-text:#c8ccd2;
+    --radius:10px;
+    font-family: "LightNovelPOPv2", system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; background:var(--bg); color:var(--text); min-height:100vh;
+    display:flex; flex-direction:column; align-items:center; padding:14px 28px 18px;}
+  header{width:100%; max-width:1600px; margin-bottom:10px;}
+  h1{font-size:17px; font-weight:700; letter-spacing:.02em; margin:0 0 3px; display:flex; align-items:center; gap:10px;}
+  h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--blue-l);box-shadow:0 0 10px var(--blue-l);}
+  header p{margin:0; color:var(--muted); font-size:12px;}
+
+  .layout{width:100%; max-width:1600px; display:grid; grid-template-columns:1fr 860px; gap:18px; align-items:start;}
+  @media (max-width:1300px){ .layout{grid-template-columns:1fr;} }
+
+  .stage-wrap{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:14px; display:flex; flex-direction:column; align-items:center; gap:10px;}
+  .stage{position:relative; overflow:hidden; border-radius:6px; touch-action:none; cursor:grab; user-select:none;
+    background:repeating-conic-gradient(#1a1c22 0% 25%, #20232b 0% 50%) 50%/22px 22px;}
+  .stage.dragging{cursor:grabbing;}
+  .stage img{position:absolute; top:0; left:0; transform-origin:0 0; pointer-events:none; will-change:transform;}
+  .frame-border{position:absolute; inset:0; border:1.5px solid rgba(255,255,255,.85); pointer-events:none; z-index:4;}
+  .color-border{position:absolute; inset:0; pointer-events:none; z-index:3; border:0 solid transparent;}
+  .thirds{position:absolute; inset:0; pointer-events:none; opacity:.3; z-index:2;}
+  .thirds span{position:absolute; background:#fff;}
+  .thirds .v1{left:33.33%;top:0;width:1px;height:100%;} .thirds .v2{left:66.66%;top:0;width:1px;height:100%;}
+  .thirds .h1{top:33.33%;left:0;height:1px;width:100%;} .thirds .h2{top:66.66%;left:0;height:1px;width:100%;}
+  .tprev{position:absolute; z-index:5; white-space:pre; font-weight:800; line-height:1.18;
+    -webkit-text-stroke:2px #fff; paint-order:stroke fill; pointer-events:none;}
+  #prevMain{pointer-events:auto; cursor:ns-resize;}
+
+  .empty{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    color:var(--muted); gap:12px; text-align:center; padding:30px; z-index:6;}
+  .empty svg{opacity:.5;} .drop-hint{font-size:13px; line-height:1.6;}
+  .readout{font-size:12px; color:var(--muted); letter-spacing:.03em;}
+  .readout b{color:var(--blue-l); font-weight:600;}
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:16px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px 18px; height:fit-content; align-items:start;}
+  @media (max-width:900px){ .panel{grid-template-columns:1fr 1fr;} }
+  @media (max-width:560px){ .panel{grid-template-columns:1fr;} }
+  .pcol{display:flex; flex-direction:column; gap:14px; min-width:0;}
+  .pfoot{grid-column:1 / -1; display:flex; flex-direction:column; gap:10px; align-items:stretch; border-top:1px solid var(--line); padding-top:14px;}
+  .destrow,.saverow{display:flex; gap:10px;}
+  .destrow .btn{flex:1; font-size:12px; padding:9px 10px;}
+  .saverow select{flex:0 0 160px;} .saverow .btn{flex:1;}
+  .btn.dest{border-style:dashed; justify-content:flex-start; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
+  .btn.dest.set{border-style:solid; border-color:var(--blue);}
+  #saveMsg{min-height:14px;}
+  .group{display:flex; flex-direction:column; gap:9px;}
+  .label{font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; font-weight:600;}
+  .sublabel{font-size:11px; color:var(--text); font-weight:700; margin-top:2px;}
+  .divider{height:1px; background:var(--line); margin:2px 0;}
+
+  .seg{display:flex; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px;}
+  .seg button{flex:1; border:0; background:transparent; color:var(--muted); cursor:pointer;
+    padding:9px 6px; border-radius:6px; font-size:12.5px; font-weight:600; line-height:1.3; transition:.15s;}
+  .seg button small{display:block; font-weight:400; font-size:10.5px; opacity:.8; margin-top:2px;}
+  .seg button.on{background:var(--blue); color:#fff;}
+  .seg.borderseg button.on[data-b="pink"]{background:var(--pink);}
+  .seg.borderseg button.on[data-b="gray"]{background:var(--gray-border); color:#15171c;}
+
+  .btn{border:1px solid var(--line); background:var(--panel2); color:var(--text); padding:10px 12px; border-radius:8px;
+    font-size:13px; cursor:pointer; transition:.15s; display:flex; align-items:center; justify-content:center; gap:8px; width:100%; font-weight:600;}
+  .btn:hover{border-color:#3a3f4a;}
+  .btn.file{border-style:dashed;}
+  .btn.export{background:var(--mag); border-color:var(--mag); color:#fff;}
+  .btn.export:hover{filter:brightness(1.08);}
+  .btn:disabled{opacity:.4; cursor:not-allowed;}
+  .tagtoggle{border:1px solid var(--line); background:var(--panel2); color:var(--text); padding:8px 10px;
+    border-radius:8px; font-size:12.5px; cursor:pointer; font-weight:600; transition:.15s; text-align:left;
+    display:flex; align-items:center; gap:8px;}
+  .tagtoggle::before{content:""; width:15px; height:15px; border-radius:4px; border:1.5px solid var(--muted); flex:0 0 auto;}
+  .tagtoggle.on{border-color:var(--blue); color:#fff;}
+  .tagtoggle.on::before{background:var(--blue); border-color:var(--blue);}
+
+  .words{display:flex; flex-wrap:wrap; gap:6px;}
+  .words button{border:1px solid var(--line); background:var(--panel2); color:var(--text);
+    padding:6px 9px; border-radius:7px; font-size:11.5px; cursor:pointer; transition:.15s;}
+  .words button:hover{border-color:var(--blue);}
+  .words button.on{background:var(--blue); color:#fff; border-color:var(--blue);}
+
+  textarea{width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:9px; font-size:13px; font-family:inherit; resize:vertical; min-height:60px;}
+  input[type=range]{width:100%; accent-color:var(--blue-l); cursor:pointer;}
+  .row{display:flex; align-items:center; gap:10px;}
+  .row .pct{font-size:11px; color:var(--muted); min-width:42px; text-align:right; font-variant-numeric:tabular-nums;}
+  select{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px; font-size:12.5px; cursor:pointer;}
+
+  .corners{display:grid; grid-template-columns:1fr 1fr; gap:5px; width:86px;}
+  .corners button{height:26px; border:1px solid var(--line); background:var(--panel2); color:var(--muted);
+    border-radius:6px; cursor:pointer; font-size:14px; line-height:1; transition:.15s;}
+  .corners button.on{background:var(--blue); color:#fff; border-color:var(--blue);}
+
+  .mini-seg{display:flex; gap:6px; flex-wrap:wrap;}
+  .mini-seg button{flex:1 1 auto; min-width:42px; border:1px solid var(--line); background:var(--panel2);
+    color:var(--muted); padding:7px; border-radius:7px; font-size:12px; cursor:pointer; font-weight:600;}
+  .mini-seg button.on{background:var(--blue); color:#fff; border-color:var(--blue);}
+  .mini-seg button.on[data-c="#c8ccd2"]{background:var(--gray-text); color:#15171c; border-color:var(--gray-text);}
+  .mini-seg button.on[data-c="#ff3d8b"]{background:var(--pink); color:#fff; border-color:var(--pink);}
+  .mini-seg button.on[data-c="#3d7bf5"]{background:var(--blue); color:#fff; border-color:var(--blue);}
+  .colorpick{display:flex; align-items:center; justify-content:center; gap:5px; flex:1 1 auto; min-width:52px;
+    border:1px solid var(--line); background:var(--panel2); border-radius:7px; cursor:pointer;
+    font-size:11px; color:var(--muted); font-weight:600; padding:0 6px;}
+  .colorpick input{width:20px; height:20px; border:0; background:none; padding:0; cursor:pointer;}
+  .hint{font-size:11px; color:var(--muted); line-height:1.6;}
+  .reset{background:none;border:0;color:var(--muted);font-size:11px;cursor:pointer;text-decoration:underline;padding:0;align-self:flex-start;}
+  .reset:hover{color:var(--text);}
+
+  /* ===== 記事メモ ===== */
+  .tmpl-section{width:100%; max-width:1600px; margin-top:22px; display:flex; flex-direction:column; gap:14px; font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif;}
+  .tmpl-section h2{font-size:15px; font-weight:700; margin:0 0 2px; display:flex; align-items:center; gap:8px;}
+  .tmpl-section h2 .dot2{width:8px;height:8px;border-radius:50%;background:var(--mag);box-shadow:0 0 8px var(--mag);}
+  .tmpl-section h3{font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin:0 0 12px;}
+  .tmpl-card{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px;}
+  .tmpl-common-row{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px;}
+  .tmpl-common-row .tmpl-field{flex:1 1 180px;}
+  .tmpl-field{display:flex; flex-direction:column; gap:5px;}
+  .tmpl-field label{font-size:11px; color:var(--muted); font-weight:600; letter-spacing:.05em;}
+  .tmpl-field input[type=text],.tmpl-field input[type=number]{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; width:100%; font-family:inherit;}
+  .tmpl-field input:focus{outline:none; border-color:var(--blue);}
+  .tmpl-plan-list{display:flex; flex-direction:column; gap:11px;}
+  .tmpl-plan-block{background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:12px 14px;}
+  .tmpl-plan-label{font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.04em; margin-bottom:9px;}
+  .tmpl-word-row{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;}
+  .tmpl-word-row button{border:1px solid var(--line); background:var(--bg); color:var(--text); padding:5px 9px; border-radius:7px; font-size:11.5px; cursor:pointer; font-weight:600; transition:.13s; font-family:inherit;}
+  .tmpl-word-row button:hover{border-color:var(--blue-l);}
+  .tmpl-word-row button.on{background:var(--blue); color:#fff; border-color:var(--blue);}
+  .tmpl-title-row{display:flex; gap:7px; align-items:center;}
+  .tmpl-title-count{width:68px; flex:0 0 auto; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 8px; font-size:13px; font-family:inherit;}
+  .tmpl-title-count:focus{outline:none; border-color:var(--blue);}
+  .tmpl-title-out{flex:1; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; min-height:36px; word-break:break-all; line-height:1.5;}
+  .tmpl-pxv-wrap{display:flex; gap:7px; align-items:center;}
+  .tmpl-pxv-input{flex:1; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; font-family:inherit;}
+  .tmpl-pxv-input:focus{outline:none; border-color:var(--blue);}
+  .tmpl-copy-btn{flex:0 0 auto; border:1px solid var(--line); background:var(--panel2); color:var(--text); padding:7px 12px; border-radius:8px; font-size:11.5px; cursor:pointer; font-weight:600; white-space:nowrap; transition:.13s; font-family:inherit;}
+  .tmpl-copy-btn:hover{border-color:var(--blue-l);}
+  .tmpl-copy-btn.copied{background:var(--blue); border-color:var(--blue); color:#fff;}
+  .tmpl-body-list{display:flex; flex-direction:column; gap:18px;}
+  .tmpl-body-item{display:flex; flex-direction:column; gap:7px;}
+  .tmpl-body-lbl-row{display:flex; align-items:center;}
+  .tmpl-body-lbl{font-size:11px; color:var(--muted); font-weight:700; letter-spacing:.04em;}
+  .tmpl-body-split{display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:stretch;}
+  @media(max-width:860px){.tmpl-body-split{grid-template-columns:1fr;}}
+  .tmpl-body-edit{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:12.5px; font-family:inherit; resize:none; overflow:hidden; min-height:60px; line-height:1.75; display:block; width:100%;}
+  .tmpl-body-edit:focus{outline:none; border-color:var(--blue);}
+  .tmpl-body-preview-wrap{display:flex; flex-direction:column; gap:6px;}
+  .tmpl-body-prev{flex:1; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--text); white-space:pre-wrap; line-height:1.75; min-height:60px;}
+  .tmpl-body-prev .hl{color:#f5c542; font-weight:700;}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot"></span>サムネ切り抜き</h1>
+  <p>画像はこのブラウザ内だけで処理されるよ。どこにもアップロードされないから安心して。</p>
+</header>
+
+<div class="layout">
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <img id="img" alt="" hidden>
+      <div class="color-border" id="cborder"></div>
+      <div class="thirds" id="thirds" hidden><span class="v1"></span><span class="v2"></span><span class="h1"></span><span class="h2"></span></div>
+      <div class="frame-border" id="fborder" hidden></div>
+      <div class="tprev" id="prevMain"></div>
+      <div class="tprev" id="prevLabel"></div>
+      <div class="empty" id="empty">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+          <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="M21 15l-5-5L5 21"/>
+        </svg>
+        <div class="drop-hint">画像をここにドラッグ＆ドロップ<br>または右のボタンから選んで</div>
+      </div>
+    </div>
+    <div class="readout" id="readout">画像を読み込んでね</div>
+  </div>
+
+  <div class="panel">
+   <!-- col1 -->
+   <div class="pcol">
+    <div class="group">
+      <div class="label">出力先</div>
+      <div class="seg" id="seg">
+        <button data-preset="fanbox" class="on">FANBOX<small>1200 × 630</small></button>
+        <button data-preset="fantia">Fantia<small>1200 × 1200</small></button>
+      </div>
+    </div>
+    <div class="group">
+      <label class="btn file">画像を選ぶ<input type="file" id="file" accept="image/*" hidden></label>
+      <div class="row"><input type="range" id="zoom" min="100" max="500" value="100" disabled><span class="pct" id="zoompct">100%</span></div>
+      <button class="reset" id="reset" disabled>位置とズームをリセット</button>
+    </div>
+    <div class="divider"></div>
+    <div class="group">
+      <div class="label">フチ</div>
+      <div class="seg borderseg" id="bseg">
+        <button data-b="none" class="on">なし</button>
+        <button data-b="pink">R18<small>ピンク</small></button>
+        <button data-b="gray">CG集<small>グレー</small></button>
+      </div>
+      <div class="row"><span class="hint" style="min-width:38px">太さ</span><input type="range" id="bthick" min="1" max="8" value="3" step="0.5"><span class="pct" id="bthickpct">3%</span></div>
+    </div>
+   </div>
+
+   <!-- col2: メイン文字 -->
+   <div class="pcol">
+    <div class="group">
+      <div class="label">メイン文字</div>
+      <textarea id="mainText" placeholder="自由に入力（Enterで改行）"></textarea>
+      <div class="sublabel">行の揃え</div>
+      <div class="mini-seg" id="mainAlign">
+        <button data-align="left">左</button>
+        <button data-align="center" class="on">中央</button>
+      </div>
+      <div class="sublabel">色</div>
+      <div class="mini-seg" id="mainColor">
+        <button data-c="#c8ccd2" class="on">灰</button>
+        <button data-c="#ff3d8b">ピンク</button>
+        <button data-c="#3d7bf5">青</button>
+        <label class="colorpick"><input type="color" id="mainPick" value="#c8ccd2"><span>自由</span></label>
+      </div>
+      <div class="row"><span class="hint" style="min-width:38px">サイズ</span><input type="range" id="mainSize" min="4" max="22" value="10" step="0.5"><span class="pct" id="mainSizePct">10%</span></div>
+      <div class="hint">横位置はセンター固定。プレビュー上で上下にドラッグして高さを調整できるよ。</div>
+    </div>
+   </div>
+
+   <!-- col3: ラベル -->
+   <div class="pcol">
+    <div class="group">
+      <div class="label">ラベル（ボタン文字）</div>
+      <button class="tagtoggle" id="tagToggle">1シーン差分CG集</button>
+      <div class="sublabel">バージョン（どれか1つ）</div>
+      <div class="words" id="versions"></div>
+      <div class="sublabel">配置（四隅）</div>
+      <div class="corners" id="labelCorners">
+        <button data-corner="tl">↖</button><button data-corner="tr" class="on">↗</button>
+        <button data-corner="bl">↙</button><button data-corner="br">↘</button>
+      </div>
+      <div class="sublabel">色</div>
+      <div class="mini-seg" id="labelColor">
+        <button data-c="#c8ccd2" class="on">灰</button>
+        <button data-c="#ff3d8b">ピンク</button>
+        <button data-c="#3d7bf5">青</button>
+        <label class="colorpick"><input type="color" id="labelPick" value="#c8ccd2"><span>自由</span></label>
+      </div>
+      <div class="row"><span class="hint" style="min-width:38px">サイズ</span><input type="range" id="labelSize" min="4" max="22" value="7" step="0.5"><span class="pct" id="labelSizePct">7%</span></div>
+    </div>
+   </div>
+
+   <div class="pfoot">
+     <div class="destrow">
+       <button class="btn dest" id="destFanbox">FANBOX保存先：未設定</button>
+       <button class="btn dest" id="destFantia">Fantia保存先：未設定</button>
+     </div>
+     <div class="saverow">
+       <select id="fmt">
+         <option value="image/jpeg">JPEG（軽い）</option>
+         <option value="image/png">PNG（高画質）</option>
+       </select>
+       <button class="btn export" id="export" disabled>保存</button>
+     </div>
+     <div class="hint" id="saveMsg"></div>
+   </div>
+  </div>
+</div>
+
+<div class="tmpl-section">
+  <div>
+    <h2><span class="dot2"></span>記事メモ</h2>
+  </div>
+
+  <div class="tmpl-card">
+    <h3>タイトル</h3>
+    <div class="tmpl-common-row">
+      <div class="tmpl-field">
+        <label for="tc-cat">カテゴリ略号</label>
+        <input type="text" id="tc-cat" placeholder="例：灰色ちゃん">
+      </div>
+      <div class="tmpl-field">
+        <label for="tc-work">作品名</label>
+        <input type="text" id="tc-work" placeholder="例：〇〇の夏">
+      </div>
+    </div>
+    <div class="tmpl-plan-list">
+
+      <div class="tmpl-plan-block" data-plan="fb0">
+        <div class="tmpl-plan-label">FANBOX 全体公開</div>
+        <div class="tmpl-word-row">
+          <button class="tc-tag-btn">1シーン差分CG集</button>
+          <button data-ver="全体公開版">全体公開版</button>
+          <button data-ver="高画質版">高画質版</button>
+          <button data-ver="モザイク版">モザイク版</button>
+          <button data-ver="R18版">R18版</button>
+          <button data-ver="作画工程">作画工程</button>
+          <button data-ver="差分">差分</button>
+        </div>
+        <div class="tmpl-title-row">
+          <input type="number" class="tmpl-title-count" placeholder="枚数" min="0">
+          <div class="tmpl-title-out"></div>
+          <button class="tmpl-copy-btn tc-title-copy">コピー</button>
+        </div>
+      </div>
+
+      <div class="tmpl-plan-block" data-plan="fb550">
+        <div class="tmpl-plan-label">FANBOX 550円</div>
+        <div class="tmpl-word-row">
+          <button class="tc-tag-btn">1シーン差分CG集</button>
+          <button data-ver="全体公開版">全体公開版</button>
+          <button data-ver="高画質版">高画質版</button>
+          <button data-ver="モザイク版">モザイク版</button>
+          <button data-ver="R18版">R18版</button>
+          <button data-ver="作画工程">作画工程</button>
+          <button data-ver="差分">差分</button>
+        </div>
+        <div class="tmpl-title-row">
+          <input type="number" class="tmpl-title-count" placeholder="枚数" min="0">
+          <div class="tmpl-title-out"></div>
+          <button class="tmpl-copy-btn tc-title-copy">コピー</button>
+        </div>
+      </div>
+
+      <div class="tmpl-plan-block" data-plan="fb1100">
+        <div class="tmpl-plan-label">FANBOX 1100円</div>
+        <div class="tmpl-word-row">
+          <button class="tc-tag-btn">1シーン差分CG集</button>
+          <button data-ver="全体公開版">全体公開版</button>
+          <button data-ver="高画質版">高画質版</button>
+          <button data-ver="モザイク版">モザイク版</button>
+          <button data-ver="R18版">R18版</button>
+          <button data-ver="作画工程">作画工程</button>
+          <button data-ver="差分">差分</button>
+        </div>
+        <div class="tmpl-title-row">
+          <input type="number" class="tmpl-title-count" placeholder="枚数" min="0">
+          <div class="tmpl-title-out"></div>
+          <button class="tmpl-copy-btn tc-title-copy">コピー</button>
+        </div>
+      </div>
+
+      <div class="tmpl-plan-block" data-plan="ftia">
+        <div class="tmpl-plan-label">Fantia</div>
+        <div class="tmpl-word-row">
+          <button class="tc-tag-btn">1シーン差分CG集</button>
+          <button data-ver="全体公開版">全体公開版</button>
+          <button data-ver="高画質版">高画質版</button>
+          <button data-ver="モザイク版">モザイク版</button>
+          <button data-ver="R18版">R18版</button>
+          <button data-ver="作画工程">作画工程</button>
+          <button data-ver="差分">差分</button>
+        </div>
+        <div class="tmpl-title-row">
+          <input type="number" class="tmpl-title-count" placeholder="枚数" min="0">
+          <div class="tmpl-title-out"></div>
+          <button class="tmpl-copy-btn tc-title-copy">コピー</button>
+        </div>
+      </div>
+
+      <div class="tmpl-plan-block" data-plan="pxv">
+        <div class="tmpl-plan-label">pixiv（手入力）</div>
+        <div class="tmpl-pxv-wrap">
+          <input type="text" class="tmpl-pxv-input" id="tc-pxv-title" placeholder="タイトルを入力">
+          <button class="tmpl-copy-btn" id="tc-pxv-copy">コピー</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="tmpl-card">
+    <h3>本文</h3>
+    <div class="tmpl-body-list">
+      <div class="tmpl-body-item">
+        <div class="tmpl-body-lbl-row"><span class="tmpl-body-lbl">① FANBOX 全体公開版</span></div>
+        <div class="tmpl-body-split">
+          <textarea class="tmpl-body-edit" id="tc-edit1"></textarea>
+          <div class="tmpl-body-preview-wrap">
+            <div class="tmpl-body-prev" id="tc-prev1"></div>
+            <button class="tmpl-copy-btn" data-copy-edit="tc-edit1">コピー</button>
+          </div>
+        </div>
+      </div>
+      <div class="tmpl-body-item">
+        <div class="tmpl-body-lbl-row"><span class="tmpl-body-lbl">② FANBOX 550円版</span></div>
+        <div class="tmpl-body-split">
+          <textarea class="tmpl-body-edit" id="tc-edit2"></textarea>
+          <div class="tmpl-body-preview-wrap">
+            <div class="tmpl-body-prev" id="tc-prev2"></div>
+            <button class="tmpl-copy-btn" data-copy-edit="tc-edit2">コピー</button>
+          </div>
+        </div>
+      </div>
+      <div class="tmpl-body-item">
+        <div class="tmpl-body-lbl-row"><span class="tmpl-body-lbl">③ FANBOX 1100円版</span></div>
+        <div class="tmpl-body-split">
+          <textarea class="tmpl-body-edit" id="tc-edit3"></textarea>
+          <div class="tmpl-body-preview-wrap">
+            <div class="tmpl-body-prev" id="tc-prev3"></div>
+            <button class="tmpl-copy-btn" data-copy-edit="tc-edit3">コピー</button>
+          </div>
+        </div>
+      </div>
+      <div class="tmpl-body-item">
+        <div class="tmpl-body-lbl-row"><span class="tmpl-body-lbl">④ Fantia版</span></div>
+        <div class="tmpl-body-split">
+          <textarea class="tmpl-body-edit" id="tc-edit4"></textarea>
+          <div class="tmpl-body-preview-wrap">
+            <div class="tmpl-body-prev" id="tc-prev4"></div>
+            <button class="tmpl-copy-btn" data-copy-edit="tc-edit4">コピー</button>
+          </div>
+        </div>
+      </div>
+      <div class="tmpl-body-item">
+        <div class="tmpl-body-lbl-row"><span class="tmpl-body-lbl">⑤ pixiv版</span></div>
+        <div class="tmpl-body-split">
+          <textarea class="tmpl-body-edit" id="tc-edit5"></textarea>
+          <div class="tmpl-body-preview-wrap">
+            <div class="tmpl-body-prev" id="tc-prev5"></div>
+            <button class="tmpl-copy-btn" data-copy-edit="tc-edit5">コピー</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const GRAY='#c8ccd2', PINK='#ff3d8b', BLUE='#3d7bf5', GRAY_BORDER='#aab0bb';
+  const TAG='1シーン差分CG集';
+  const VERSIONS=[
+    {t:'全体公開版',c:GRAY},{t:'高画質版',c:GRAY},{t:'モザイク版',c:GRAY},
+    {t:'R18版',c:PINK},{t:'作画工程',c:GRAY},{t:'差分',c:GRAY}
+  ];
+  const PRESETS={ fanbox:{w:1200,h:630,label:"fanbox"}, fantia:{w:1200,h:1200,label:"fantia"} };
+  const PAD_FRAC=0.04;
+  const fontStr=px=>`800 ${px}px "LightNovelPOPv2","Yu Gothic","Hiragino Kaku Gothic ProN","Meiryo",system-ui,sans-serif`;
+
+  const $=id=>document.getElementById(id);
+  const stage=$('stage'), imgEl=$('img'), empty=$('empty'), thirds=$('thirds'),
+        fborder=$('fborder'), cborder=$('cborder'), readout=$('readout'),
+        fileInput=$('file'), zoom=$('zoom'), zoompct=$('zoompct'), resetBtn=$('reset'),
+        exportBtn=$('export'), fmt=$('fmt'), seg=$('seg'), bseg=$('bseg'),
+        bthick=$('bthick'), bthickpct=$('bthickpct');
+  const stageWrap=document.querySelector('.stage-wrap');
+  const measureCtx=document.createElement('canvas').getContext('2d');
+
+  let STAGE_MAX_W=560, STAGE_MAX_H=520;
+  let preset='fanbox', img=null, fw=0, fh=0;
+  let view={fanbox:null,fantia:null}, frameDims={fanbox:null,fantia:null};
+  let border='none', bThickPct=3;
+  const FSA = ('showDirectoryPicker' in window);
+  let dirHandles={fanbox:null, fantia:null};
+
+  const main = { str:'', color:GRAY, sizePct:10, align:'center', y:0.82, prev:$('prevMain') };
+  const label= { str:'', color:GRAY, sizePct:7, corner:'tr', prev:$('prevLabel') };
+  let tagOn=false, versionSel=null;
+
+  // ===== geometry =====
+  function computeStageSize(p){ const r=PRESETS[p].w/PRESETS[p].h; let w=STAGE_MAX_W,h=w/r; if(h>STAGE_MAX_H){h=STAGE_MAX_H;w=h*r;} return {w:Math.round(w),h:Math.round(h)}; }
+  function minScale(){ return Math.max(fw/img.naturalWidth, fh/img.naturalHeight); }
+  function clampPan(v){ const dw=img.naturalWidth*v.scale, dh=img.naturalHeight*v.scale;
+    v.px=Math.min(0,Math.max(fw-dw,v.px)); v.py=Math.min(0,Math.max(fh-dh,v.py)); }
+  function defaultView(){ const s=minScale(); const v={scale:s,px:(fw-img.naturalWidth*s)/2,py:(fh-img.naturalHeight*s)/2}; clampPan(v); return v; }
+  function recalcStageMax(){ STAGE_MAX_W=Math.max(280,stageWrap.clientWidth-28); STAGE_MAX_H=Math.max(280,window.innerHeight-160); }
+  function applyStageSize(){
+    const sz=computeStageSize(preset), prev=frameDims[preset];
+    if(view[preset]&&prev&&prev.w){ const k=sz.w/prev.w; view[preset].scale*=k; view[preset].px*=k; view[preset].py*=k; }
+    fw=sz.w; fh=sz.h; frameDims[preset]=sz; stage.style.width=fw+'px'; stage.style.height=fh+'px';
+    if(view[preset]) clampPan(view[preset]);
+  }
+
+  // ===== text fit =====
+  function fitPx(lines, desiredPx, maxW, maxH){
+    let px=desiredPx; measureCtx.font=fontStr(px);
+    let widest=0; lines.forEach(l=>widest=Math.max(widest,measureCtx.measureText(l||' ').width));
+    if(widest>maxW) px*=maxW/widest;
+    const totalH=lines.length*px*1.18; if(totalH>maxH) px*=maxH/totalH;
+    return px;
+  }
+  function maxLineW(lines, px){ measureCtx.font=fontStr(px); let m=0; lines.forEach(l=>m=Math.max(m,measureCtx.measureText(l||' ').width)); return m; }
+
+  // ===== render =====
+  function renderImage(){
+    if(!img) return; const v=view[preset];
+    imgEl.style.width=img.naturalWidth+'px'; imgEl.style.height=img.naturalHeight+'px';
+    imgEl.style.transform=`translate(${v.px}px,${v.py}px) scale(${v.scale})`;
+    const pct=Math.round(v.scale/minScale()*100); zoompct.textContent=pct+'%'; zoom.value=Math.min(500,Math.max(100,pct));
+    readout.innerHTML=`出力サイズ <b>${PRESETS[preset].w} × ${PRESETS[preset].h}</b>　|　元画像 ${img.naturalWidth} × ${img.naturalHeight}`;
+  }
+  function renderBorder(){
+    if(border==='none'){ cborder.style.borderWidth='0'; return; }
+    cborder.style.borderWidth=(bThickPct/100*Math.min(fw,fh))+'px'; cborder.style.borderStyle='solid';
+    cborder.style.borderColor=(border==='pink')?PINK:GRAY_BORDER;
+  }
+  function renderMain(){
+    const el=main.prev;
+    if(!main.str.trim()){ el.style.display='none'; return; }
+    el.style.display='block'; el.textContent=main.str;
+    const pad=PAD_FRAC*Math.min(fw,fh);
+    const lines=main.str.split('\n');
+    const px=fitPx(lines, main.sizePct/100*fh, fw-2*pad, fh-2*pad);
+    const lh=px*1.18, half=(lines.length*lh)/2;
+    const minY=(pad+half)/fh, maxY=1-(pad+half)/fh;
+    main.y=Math.min(maxY, Math.max(minY, main.y));
+    el.style.fontSize=px+'px'; el.style.webkitTextStrokeWidth=(px*0.14)+'px'; el.style.color=main.color;
+    el.style.left='50%'; el.style.top=(main.y*fh)+'px'; el.style.right='auto'; el.style.bottom='auto';
+    el.style.transform='translate(-50%,-50%)'; el.style.textAlign=main.align;
+  }
+  function renderLabel(){
+    const el=label.prev;
+    if(!label.str.trim()){ el.style.display='none'; return; }
+    el.style.display='block'; el.textContent=label.str;
+    const pad=PAD_FRAC*Math.min(fw,fh);
+    const px=fitPx(label.str.split('\n'), label.sizePct/100*fh, fw-2*pad, fh-2*pad);
+    el.style.fontSize=px+'px'; el.style.webkitTextStrokeWidth=(px*0.14)+'px'; el.style.color=label.color;
+    el.style.transform='none'; el.style.maxWidth=(fw-2*pad)+'px';
+    el.style.left=el.style.right=el.style.top=el.style.bottom='auto';
+    const c=label.corner;
+    if(c.includes('l')){ el.style.left=pad+'px'; el.style.textAlign='left'; } else { el.style.right=pad+'px'; el.style.textAlign='right'; }
+    if(c[0]==='t'){ el.style.top=pad+'px'; } else { el.style.bottom=pad+'px'; }
+  }
+  function renderAll(){ renderImage(); renderBorder(); renderMain(); renderLabel(); }
+
+  // ===== load =====
+  function loadImage(file){
+    if(!file||!file.type.startsWith('image/')) return;
+    const url=URL.createObjectURL(file), im=new Image();
+    im.onload=()=>{ img=im; imgEl.src=url; imgEl.hidden=false; thirds.hidden=false; fborder.hidden=false; empty.style.display='none';
+      view={fanbox:null,fantia:null}; applyStageSize(); view[preset]=defaultView();
+      zoom.disabled=false; resetBtn.disabled=false; exportBtn.disabled=false; renderAll(); updateSaveBtn(); };
+    im.src=url;
+  }
+  fileInput.addEventListener('change', e=>loadImage(e.target.files[0]));
+  ['dragover','dragenter'].forEach(ev=>stage.addEventListener(ev,e=>e.preventDefault()));
+  stage.addEventListener('drop', e=>{ e.preventDefault(); loadImage(e.dataTransfer.files[0]); });
+
+  // ===== preset / border =====
+  seg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return;
+    [...seg.children].forEach(c=>c.classList.remove('on')); b.classList.add('on'); preset=b.dataset.preset; applyStageSize();
+    if(img){ if(!view[preset]) view[preset]=defaultView(); else clampPan(view[preset]); } renderAll(); updateSaveBtn(); });
+  bseg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return;
+    [...bseg.children].forEach(c=>c.classList.remove('on')); b.classList.add('on'); border=b.dataset.b; renderBorder(); });
+  bthick.addEventListener('input', ()=>{ bThickPct=parseFloat(bthick.value); bthickpct.textContent=bThickPct+'%'; renderBorder(); });
+
+  // ===== main text controls =====
+  $('mainText').addEventListener('input', e=>{ main.str=e.target.value; renderMain(); });
+  $('mainAlign').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return;
+    [...e.currentTarget.children].forEach(c=>c.classList.remove('on')); b.classList.add('on'); main.align=b.dataset.align; renderMain(); });
+  (function(){
+    const colorSeg=$('mainColor'), pick=$('mainPick');
+    function setColor(c){ main.color=c; pick.value=c; [...colorSeg.querySelectorAll('button')].forEach(x=>x.classList.toggle('on',(x.dataset.c||'').toLowerCase()===c.toLowerCase())); renderMain(); }
+    colorSeg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) setColor(b.dataset.c); });
+    pick.addEventListener('input', ()=>setColor(pick.value));
+  })();
+  $('mainSize').addEventListener('input', e=>{ main.sizePct=parseFloat(e.target.value); $('mainSizePct').textContent=main.sizePct+'%'; renderMain(); });
+
+  // main vertical drag
+  (function(){
+    let d=false;
+    main.prev.addEventListener('pointerdown', e=>{ if(!main.str.trim()) return; e.stopPropagation(); d=true; main.prev.setPointerCapture(e.pointerId); });
+    main.prev.addEventListener('pointermove', e=>{ if(!d) return; const r=stage.getBoundingClientRect(); main.y=(e.clientY-r.top)/fh; renderMain(); });
+    ['pointerup','pointercancel'].forEach(ev=>main.prev.addEventListener(ev, e=>{ e.stopPropagation(); d=false; }));
+  })();
+
+  // ===== label controls =====
+  function composeLabel(){
+    const parts=[]; if(tagOn) parts.push(TAG); if(versionSel) parts.push(versionSel);
+    label.str=parts.join('\n'); renderLabel();
+  }
+  $('tagToggle').addEventListener('click', e=>{ tagOn=!tagOn; e.currentTarget.classList.toggle('on',tagOn); composeLabel(); });
+  const labelColorSeg=$('labelColor'), labelPick=$('labelPick');
+  function setLabelColor(c){ label.color=c; labelPick.value=c; [...labelColorSeg.querySelectorAll('button')].forEach(x=>x.classList.toggle('on',(x.dataset.c||'').toLowerCase()===c.toLowerCase())); renderLabel(); }
+  labelColorSeg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) setLabelColor(b.dataset.c); });
+  labelPick.addEventListener('input', ()=>setLabelColor(labelPick.value));
+  $('labelSize').addEventListener('input', e=>{ label.sizePct=parseFloat(e.target.value); $('labelSizePct').textContent=label.sizePct+'%'; renderLabel(); });
+  $('labelCorners').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return;
+    [...e.currentTarget.children].forEach(c=>c.classList.remove('on')); b.classList.add('on'); label.corner=b.dataset.corner; renderLabel(); });
+
+  // version single-select buttons
+  const versionsBox=$('versions');
+  VERSIONS.forEach(v=>{
+    const b=document.createElement('button'); b.textContent=v.t;
+    if(v.c.toLowerCase()!==GRAY.toLowerCase()) b.style.color=v.c;
+    b.addEventListener('click', ()=>{
+      if(versionSel===v.t){ versionSel=null; b.classList.remove('on'); }
+      else { versionSel=v.t; [...versionsBox.children].forEach(x=>x.classList.remove('on')); b.classList.add('on'); setLabelColor(v.c); }
+      composeLabel();
+    });
+    versionsBox.appendChild(b);
+  });
+
+  // ===== zoom / pan =====
+  zoom.addEventListener('input', ()=>{ if(!img) return; const v=view[preset], factor=zoom.value/100, cx=fw/2, cy=fh/2;
+    const ix=(cx-v.px)/v.scale, iy=(cy-v.py)/v.scale; v.scale=minScale()*factor; v.px=cx-ix*v.scale; v.py=cy-iy*v.scale; clampPan(v); renderImage(); });
+  stage.addEventListener('wheel', e=>{ if(!img) return; e.preventDefault(); const v=view[preset], r=stage.getBoundingClientRect();
+    const cx=e.clientX-r.left, cy=e.clientY-r.top, ix=(cx-v.px)/v.scale, iy=(cy-v.py)/v.scale;
+    let ns=v.scale*(e.deltaY<0?1.08:1/1.08); ns=Math.max(minScale(),Math.min(minScale()*5,ns));
+    v.scale=ns; v.px=cx-ix*v.scale; v.py=cy-iy*v.scale; clampPan(v); renderImage(); }, {passive:false});
+  let drag=false,sx,sy,spx,spy;
+  stage.addEventListener('pointerdown', e=>{ if(!img) return; drag=true; stage.classList.add('dragging'); stage.setPointerCapture(e.pointerId);
+    sx=e.clientX; sy=e.clientY; spx=view[preset].px; spy=view[preset].py; });
+  stage.addEventListener('pointermove', e=>{ if(!drag) return; const v=view[preset]; v.px=spx+(e.clientX-sx); v.py=spy+(e.clientY-sy); clampPan(v); renderImage(); });
+  ['pointerup','pointercancel'].forEach(ev=>stage.addEventListener(ev,()=>{drag=false; stage.classList.remove('dragging');}));
+  resetBtn.addEventListener('click', ()=>{ if(!img) return; view[preset]=defaultView(); renderImage(); });
+
+  // ===== export =====
+  function drawMain(ctx,tw,th){
+    if(!main.str.trim()) return;
+    const pad=PAD_FRAC*Math.min(tw,th), lines=main.str.split('\n');
+    const px=fitPx(lines, main.sizePct/100*th, tw-2*pad, th-2*pad);
+    ctx.font=fontStr(px); ctx.lineJoin='round'; ctx.lineWidth=px*0.28; ctx.strokeStyle='#fff'; ctx.fillStyle=main.color;
+    ctx.textBaseline='middle';
+    const lh=px*1.18, n=lines.length, y0=main.y*th-(n-1)/2*lh;
+    let x; if(main.align==='center'){ ctx.textAlign='center'; x=tw/2; } else { ctx.textAlign='left'; x=tw/2-maxLineW(lines,px)/2; }
+    lines.forEach((ln,i)=>{ const y=y0+i*lh; ctx.strokeText(ln,x,y); ctx.fillText(ln,x,y); });
+  }
+  function drawLabel(ctx,tw,th){
+    if(!label.str.trim()) return;
+    const pad=PAD_FRAC*Math.min(tw,th), lines=label.str.split('\n');
+    const px=fitPx(lines, label.sizePct/100*th, tw-2*pad, th-2*pad);
+    ctx.font=fontStr(px); ctx.lineJoin='round'; ctx.lineWidth=px*0.28; ctx.strokeStyle='#fff'; ctx.fillStyle=label.color;
+    const lh=px*1.18, c=label.corner, left=c.includes('l');
+    ctx.textAlign=left?'left':'right'; const x=left?pad:(tw-pad);
+    if(c[0]==='t'){ ctx.textBaseline='top'; lines.forEach((ln,i)=>{ const y=pad+i*lh; ctx.strokeText(ln,x,y); ctx.fillText(ln,x,y); }); }
+    else { ctx.textBaseline='alphabetic'; const n=lines.length; lines.forEach((ln,i)=>{ const y=th-pad-(n-1-i)*lh-px*0.2; ctx.strokeText(ln,x,y); ctx.fillText(ln,x,y); }); }
+  }
+  // ===== save destinations (File System Access) =====
+  function idbReq(mode, fn){
+    return new Promise((res,rej)=>{
+      const o=indexedDB.open('thumbCfg',1);
+      o.onupgradeneeded=()=>{ if(!o.result.objectStoreNames.contains('h')) o.result.createObjectStore('h'); };
+      o.onsuccess=()=>{ const tx=o.result.transaction('h',mode); const st=tx.objectStore('h'); fn(st,res,rej); tx.onerror=()=>rej(tx.error); };
+      o.onerror=()=>rej(o.error);
+    });
+  }
+  const idbGet=k=>idbReq('readonly',(st,res,rej)=>{ const g=st.get(k); g.onsuccess=()=>res(g.result); g.onerror=()=>rej(g.error); });
+  const idbSet=(k,v)=>idbReq('readwrite',(st,res)=>{ st.put(v,k); res(); });
+  async function ensurePermission(h){
+    const opt={mode:'readwrite'};
+    if((await h.queryPermission(opt))==='granted') return true;
+    return (await h.requestPermission(opt))==='granted';
+  }
+  const destBtns={ fanbox:$('destFanbox'), fantia:$('destFantia') };
+  const saveMsg=$('saveMsg');
+  const DEST_LABEL={ fanbox:'FANBOX保存先', fantia:'Fantia保存先' };
+  function updateSaveBtn(){
+    if(FSA && dirHandles[preset]) exportBtn.textContent=`${preset==='fanbox'?'FANBOX':'Fantia'}フォルダへ保存`;
+    else exportBtn.textContent='ダウンロード保存';
+  }
+  function updateDestUI(){
+    ['fanbox','fantia'].forEach(k=>{
+      const b=destBtns[k], h=dirHandles[k];
+      if(!FSA){ b.disabled=true; b.textContent=DEST_LABEL[k]+'：非対応'; return; }
+      if(h){ b.classList.add('set'); b.textContent=`${DEST_LABEL[k]}：${h.name} ✓`; }
+      else { b.classList.remove('set'); b.textContent=`${DEST_LABEL[k]}：未設定`; }
+    });
+    updateSaveBtn();
+  }
+  async function setDest(k){
+    if(!FSA){ saveMsg.textContent='このブラウザ／開き方ではフォルダ指定が使えないみたい。Chrome/Edgeで開いてみて。'; return; }
+    try{
+      const h=await window.showDirectoryPicker({mode:'readwrite'});
+      dirHandles[k]=h; await idbSet(k,h); updateDestUI();
+      saveMsg.textContent=`${DEST_LABEL[k]}を「${h.name}」に設定したよ`;
+    }catch(e){ if(e.name!=='AbortError') saveMsg.textContent='保存先の設定に失敗：'+e.message; }
+  }
+  destBtns.fanbox.addEventListener('click', ()=>setDest('fanbox'));
+  destBtns.fantia.addEventListener('click', ()=>setDest('fantia'));
+
+  function stamp(){ const d=new Date(), p=n=>String(n).padStart(2,'0');
+    return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+  const canvasBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
+
+  // ===== export =====
+  function buildCanvas(){
+    const v=view[preset], tw=PRESETS[preset].w, th=PRESETS[preset].h, ratio=tw/fw;
+    const c=document.createElement('canvas'); c.width=tw; c.height=th; const ctx=c.getContext('2d'); ctx.imageSmoothingQuality='high';
+    if(fmt.value==='image/jpeg'){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,tw,th); }
+    ctx.drawImage(img, v.px*ratio, v.py*ratio, img.naturalWidth*v.scale*ratio, img.naturalHeight*v.scale*ratio);
+    if(border!=='none'){ const bw=bThickPct/100*Math.min(tw,th); ctx.lineWidth=bw; ctx.strokeStyle=(border==='pink')?PINK:GRAY_BORDER; ctx.strokeRect(bw/2,bw/2,tw-bw,th-bw); }
+    drawMain(ctx,tw,th); drawLabel(ctx,tw,th);
+    return {c,tw,th};
+  }
+  exportBtn.addEventListener('click', async ()=>{
+    if(!img) return;
+    const {c,tw,th}=buildCanvas();
+    const ext=fmt.value==='image/png'?'png':'jpg', q=fmt.value==='image/jpeg'?0.92:undefined;
+    const blob=await canvasBlob(c, fmt.value, q);
+    const filename=`${PRESETS[preset].label}_${tw}x${th}_${stamp()}.${ext}`;
+    const h=dirHandles[preset];
+    if(FSA && h){
+      try{
+        if(!(await ensurePermission(h))){ saveMsg.textContent='保存先へのアクセスが許可されなかったよ'; return; }
+        const fh=await h.getFileHandle(filename,{create:true});
+        const w=await fh.createWritable(); await w.write(blob); await w.close();
+        saveMsg.textContent=`保存したよ → ${h.name}\\${filename}`; return;
+      }catch(err){ saveMsg.textContent='フォルダ保存に失敗（ダウンロードに切替）：'+err.message; }
+    }
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    if(!FSA||!h) saveMsg.textContent='ダウンロードフォルダに保存したよ（保存先が未設定 or 非対応）';
+  });
+
+  // restore saved destinations
+  (async ()=>{
+    if(!FSA){ updateDestUI(); return; }
+    try{ for(const k of ['fanbox','fantia']){ const h=await idbGet(k); if(h) dirHandles[k]=h; } }catch(e){}
+    updateDestUI();
+  })();
+
+  // ===== init + responsive =====
+  recalcStageMax(); applyStageSize();
+  let rt=null; window.addEventListener('resize', ()=>{ clearTimeout(rt); rt=setTimeout(()=>{ recalcStageMax(); applyStageSize(); renderAll(); },80); });
+})();
+</script>
+<script>
+(function(){
+  var PLAN_IDS = ['fb0','fb550','fb1100','ftia'];
+  var DEFAULT_BODIES = [
+    'DL同人CG集作りの練習ということで、〇〇をつくってみました！\n無料公開版として〇枚目まで公開です！\n\n今回の〇〇は計〇枚となります。\n\n〇〇円プランではモザイク版の全〇枚版、\n〇〇円プランでは高画質R18全〇枚フル版\nがお楽しみいただけます。\n\nご興味があればぜひ！',
+    'ご支援いただきありがとうございます！\nこちらではモザイク版ではありますが、〇〇を最後までお楽しみいただけます。\n\n高画質で見たいという方はぜひ〇〇円プランのほうをご検討ください🙏',
+    'いつもご支援いただきありがとうございます！\nこちらでは〇〇をフルでお楽しみいただけます！\n\n頑張ります！',
+    '〇〇の〇〇です！\n本編〇枚の計〇枚となっています。\n\n無料版として〇枚目まで（モザイクあり）のお試し版をご用意しています。\n〇〇では高画質なR18版をフルでお楽しみいただけます！\n\n☆【お気に入り】だけでもとても励みになります！ありがとうございます！🙌',
+    '〇〇【〇〇】\n\nDL同人CG集の練習に〇〇をつくってみました。\n全〇枚となっていて、無料お試し版として〇枚目まで公開しています。\n\nフル版はHPよりどうぞ\nhttps://toki-murasaki.github.io/portfolio/\n\nタグ：R-18 〇〇'
+  ];
+
+  var state = {
+    cat: '', work: '',
+    plans: {
+      fb0:   {tagOn:false, vers:[], count:''},
+      fb550: {tagOn:false, vers:[], count:''},
+      fb1100:{tagOn:false, vers:[], count:''},
+      ftia:  {tagOn:false, vers:[], count:''}
+    },
+    pxvTitle: '',
+    bodies: ['','','','','']
+  };
+
+  // ===== IndexedDB (artCfg) =====
+  function artDb(mode, fn){
+    return new Promise(function(res,rej){
+      var o = indexedDB.open('artCfg',1);
+      o.onupgradeneeded = function(){ if(!o.result.objectStoreNames.contains('data')) o.result.createObjectStore('data'); };
+      o.onsuccess = function(){ var tx=o.result.transaction('data',mode); var st=tx.objectStore('data'); fn(st,res,rej); tx.onerror=function(){rej(tx.error);}; };
+      o.onerror = function(){ rej(o.error); };
+    });
+  }
+  function dbGet(k){ return artDb('readonly',function(st,res,rej){ var g=st.get(k); g.onsuccess=function(){res(g.result);}; g.onerror=function(){rej(g.error);}; }); }
+  function dbSet(k,v){ return artDb('readwrite',function(st,res){ st.put(v,k); res(); }); }
+
+  var saveTimer=null;
+  function scheduleSave(){
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(function(){ dbSet('v1',JSON.stringify(state)).catch(function(e){console.warn('artCfg save fail',e);}); },600);
+  }
+
+  // ===== タイトル構築 =====
+  function buildPlanSupp(planSt){
+    var parts=[];
+    if(planSt.tagOn) parts.push('1シーン差分CG集');
+    planSt.vers.forEach(function(v){ parts.push(v); });
+    return parts.join('、');
+  }
+  function buildTitle(planId){
+    var planSt=state.plans[planId];
+    var cat=state.cat.trim(), work=state.work.trim();
+    if(!cat&&!work) return '';
+    var lbl=cat?'【'+cat+'】':'';
+    var supp=buildPlanSupp(planSt);
+    var cnt=planSt.count.trim();
+    var cntStr=cnt!==''?'計'+cnt+'枚':'';
+    var detail=[supp,cntStr].filter(function(x){return x!=='';}).join(' ');
+    return lbl+work+(detail?' ｜ '+detail:'');
+  }
+
+  // ===== プレビューハイライト =====
+  function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function renderPreview(text,el){
+    el.innerHTML=esc(text).replace(/(\d+枚(?:目)?)/g,'<span class="hl">$1</span>');
+  }
+
+  // ===== UI更新 =====
+  function updateTitle(planId){
+    var block=document.querySelector('.tmpl-plan-block[data-plan="'+planId+'"]');
+    if(!block) return;
+    var outEl=block.querySelector('.tmpl-title-out');
+    if(outEl) outEl.textContent=buildTitle(planId);
+  }
+  function updateAllTitles(){ PLAN_IDS.forEach(updateTitle); }
+
+  function autoResize(ta){
+    ta.style.height='auto';
+    ta.style.height=ta.scrollHeight+'px';
+  }
+
+  function updateBodyPreview(i){
+    var editEl=document.getElementById('tc-edit'+(i+1));
+    var prevEl=document.getElementById('tc-prev'+(i+1));
+    if(editEl&&prevEl){ renderPreview(editEl.value,prevEl); autoResize(editEl); }
+  }
+
+  // ===== 状態→UIへ反映 =====
+  function applyStateToUI(){
+    var catEl=document.getElementById('tc-cat'), workEl=document.getElementById('tc-work');
+    if(catEl) catEl.value=state.cat;
+    if(workEl) workEl.value=state.work;
+
+    PLAN_IDS.forEach(function(planId){
+      var planSt=state.plans[planId];
+      var block=document.querySelector('.tmpl-plan-block[data-plan="'+planId+'"]');
+      if(!block) return;
+      var tagBtn=block.querySelector('.tc-tag-btn');
+      if(tagBtn) tagBtn.classList.toggle('on',planSt.tagOn);
+      block.querySelectorAll('[data-ver]').forEach(function(btn){
+        btn.classList.toggle('on', planSt.vers.indexOf(btn.dataset.ver)>=0);
+      });
+      var cntEl=block.querySelector('.tmpl-title-count');
+      if(cntEl) cntEl.value=planSt.count;
+      updateTitle(planId);
+    });
+
+    var pxvEl=document.getElementById('tc-pxv-title');
+    if(pxvEl) pxvEl.value=state.pxvTitle;
+
+    for(var i=0;i<5;i++){
+      var editEl=document.getElementById('tc-edit'+(i+1));
+      if(editEl){ editEl.value=state.bodies[i]; updateBodyPreview(i); }
+    }
+  }
+
+  // ===== イベント登録 =====
+  function initEvents(){
+    var catEl=document.getElementById('tc-cat'), workEl=document.getElementById('tc-work');
+    if(catEl) catEl.addEventListener('input',function(){ state.cat=catEl.value; updateAllTitles(); scheduleSave(); });
+    if(workEl) workEl.addEventListener('input',function(){ state.work=workEl.value; updateAllTitles(); scheduleSave(); });
+
+    PLAN_IDS.forEach(function(planId){
+      var planSt=state.plans[planId];
+      var block=document.querySelector('.tmpl-plan-block[data-plan="'+planId+'"]');
+      if(!block) return;
+
+      var tagBtn=block.querySelector('.tc-tag-btn');
+      if(tagBtn) tagBtn.addEventListener('click',function(){
+        planSt.tagOn=!planSt.tagOn; tagBtn.classList.toggle('on',planSt.tagOn);
+        updateTitle(planId); scheduleSave();
+      });
+
+      block.querySelectorAll('[data-ver]').forEach(function(btn){
+        btn.addEventListener('click',function(){
+          var val=btn.dataset.ver, idx=planSt.vers.indexOf(val);
+          if(idx>=0){ planSt.vers.splice(idx,1); btn.classList.remove('on'); }
+          else { planSt.vers.push(val); btn.classList.add('on'); }
+          updateTitle(planId); scheduleSave();
+        });
+      });
+
+      var cntEl=block.querySelector('.tmpl-title-count');
+      if(cntEl) cntEl.addEventListener('input',function(){ planSt.count=cntEl.value; updateTitle(planId); scheduleSave(); });
+
+      var copyBtn=block.querySelector('.tc-title-copy');
+      if(copyBtn) copyBtn.addEventListener('click',function(){
+        var outEl=block.querySelector('.tmpl-title-out');
+        if(outEl) doCopy(outEl.textContent,copyBtn);
+      });
+    });
+
+    var pxvEl=document.getElementById('tc-pxv-title'), pxvCopy=document.getElementById('tc-pxv-copy');
+    if(pxvEl) pxvEl.addEventListener('input',function(){ state.pxvTitle=pxvEl.value; scheduleSave(); });
+    if(pxvCopy&&pxvEl) pxvCopy.addEventListener('click',function(){ doCopy(pxvEl.value,pxvCopy); });
+
+    for(var i=0;i<5;i++){
+      (function(idx){
+        var editEl=document.getElementById('tc-edit'+(idx+1));
+        if(editEl) editEl.addEventListener('input',function(){
+          state.bodies[idx]=editEl.value; updateBodyPreview(idx); scheduleSave();
+        });
+      })(i);
+    }
+
+    document.querySelectorAll('[data-copy-edit]').forEach(function(btn){
+      btn.addEventListener('click',function(){
+        var el=document.getElementById(btn.dataset.copyEdit);
+        if(el) doCopy(el.value,btn);
+      });
+    });
+  }
+
+  // ===== コピー =====
+  function doCopy(text,btn){
+    var orig=btn.textContent;
+    function done(){ btn.textContent='✓ 済'; btn.classList.add('copied'); setTimeout(function(){ btn.textContent=orig; btn.classList.remove('copied'); },1500); }
+    if(navigator.clipboard){ navigator.clipboard.writeText(text).then(done).catch(function(){ fallback(text,done); }); }
+    else { fallback(text,done); }
+  }
+  function fallback(text,cb){
+    var ta=document.createElement('textarea'); ta.value=text;
+    ta.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(ta); cb();
+  }
+
+  // ===== 初期化（IndexedDB復元） =====
+  dbGet('v1').then(function(saved){
+    if(saved){
+      try{
+        var p=JSON.parse(saved);
+        if(typeof p.cat==='string') state.cat=p.cat;
+        if(typeof p.work==='string') state.work=p.work;
+        if(typeof p.pxvTitle==='string') state.pxvTitle=p.pxvTitle;
+        if(Array.isArray(p.bodies)) for(var i=0;i<5;i++){ if(typeof p.bodies[i]==='string') state.bodies[i]=p.bodies[i]; }
+        if(p.plans) PLAN_IDS.forEach(function(planId){
+          if(!p.plans[planId]) return;
+          var src=p.plans[planId], dst=state.plans[planId];
+          if(typeof src.tagOn==='boolean') dst.tagOn=src.tagOn;
+          if(Array.isArray(src.vers)) dst.vers=src.vers;
+          if(typeof src.count==='string') dst.count=src.count;
+        });
+      }catch(e){ console.warn('artCfg parse fail',e); state.bodies=DEFAULT_BODIES.slice(); }
+    } else {
+      state.bodies=DEFAULT_BODIES.slice();
+    }
+    initEvents();
+    applyStateToUI();
+  }).catch(function(){
+    state.bodies=DEFAULT_BODIES.slice();
+    initEvents();
+    applyStateToUI();
+  });
+})();
+</script>
+</body>
+</html>
